@@ -79,7 +79,7 @@ function clearLog() {
 }
 
 function escapeHtml(s) {
-  return String(s).replace(/[&<>'"]/g, c => ({
+  return String(s).replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))
 }
@@ -169,7 +169,21 @@ function renderGamePage() {
     })
     addLog('JVM 参数：' + args.jvmArgs.join(' '), 'info')
     addLog('依赖库 ' + cp.libraries.length + ' 个，资产包：' + (cp.assets || '默认'), 'info')
-    addLog('游戏进程拉起待接入：依赖齐全后即可执行 java 命令', 'warn')
+
+    addLog('正在拉起游戏进程…', 'info')
+    const res = await window.api.launch.start({
+      gameDir: state.gameDir,
+      versionId: ver.id,
+      username: state.username,
+      maxMem: state.maxMem,
+      jvmArgs: state.jvmArgs
+    })
+    if (!res.ok) {
+      addLog('启动失败：' + (res.reason || '未知原因'), 'error')
+      return
+    }
+    addLog('游戏已启动，进程 PID：' + res.pid, 'info')
+    addLog('命令：' + res.command + ' ' + res.args.join(' '), 'info')
   }
   document.getElementById('clearLogBtn').onclick = clearLog
   renderLog()

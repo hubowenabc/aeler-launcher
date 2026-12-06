@@ -139,13 +139,29 @@ function renderGamePage() {
   document.getElementById('refreshBtn').onclick = () => scanVersions()
   document.getElementById('startBtn').onclick = async () => {
     if (!ver) { addLog('请先在右侧选择一个版本', 'warn'); return }
+    addLog('启动版本：' + ver.name + '（' + ver.loader + '）', 'info')
+
+    const java = await window.api.java.detect()
+    if (!java.found) {
+      addLog('未检测到 Java，请先安装对应版本的 Java 运行环境', 'error')
+      return
+    }
+    addLog('检测到 Java ' + java.version + '：' + java.command, 'info')
+
+    const meta = await window.api.version.meta({ gameDir: state.gameDir, versionId: ver.id })
+    if (!meta) {
+      addLog('版本元数据读取失败：' + ver.id, 'error')
+      return
+    }
+    addLog('主类：' + (meta.mainClass || '未知'), 'info')
+
     const args = await window.api.launch.buildArgs({
       maxMem: state.maxMem,
       jvmArgs: state.jvmArgs
     })
-    addLog('启动版本：' + ver.name + '（' + ver.loader + '）', 'info')
     addLog('JVM 参数：' + args.jvmArgs.join(' '), 'info')
-    addLog('游戏实例拉起待接入：需要本地 Java 与版本依赖解析', 'warn')
+    addLog('依赖库 ' + meta.libraries.length + ' 个，资产包：' + (meta.assets || '默认'), 'info')
+    addLog('游戏进程拉起待接入：下一步解析类路径并执行 java 命令', 'warn')
   }
   document.getElementById('clearLogBtn').onclick = clearLog
   renderLog()

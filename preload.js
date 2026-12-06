@@ -29,5 +29,11 @@ contextBridge.exposeInMainWorld('api', {
   },
   shell: {
     openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url)
+  },
+  java: {
+    detect: () => ipcRenderer.invoke('java:detect')
+  },
+  version: {
+    meta: (payload) => ipcRenderer.invoke('version:meta', payload)
   }
 })

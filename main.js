@@ -176,6 +176,50 @@ ipcMain.handle('shell:openExternal', (_, url) => {
   return shell.openExternal(url)
 })
 
+// 检测本地 Java
+ipcMain.handle('java:detect', async () => {
+  const { execFile } = require('child_process')
+  const candidates = []
+  const envJava = process.env.JAVA_HOME
+  if (envJava) candidates.push(path.join(envJava, 'bin', 'java.exe'))
+  candidates.push('java')
+
+  for (const cmd of candidates) {
+    try {
+      const version = await new Promise((resolve, reject) => {
+        execFile(cmd, ['-version'], { windowsHide: true }, (err, _stdout, stderr) => {
+          if (err) return reject(err)
+          const m = /version "([^"]+)"/.exec(stderr || '')
+          resolve(m ? m[1] : 'unknown')
+        })
+      })
+      return { found: true, command: cmd, version }
+    } catch {
+      // 尝试下一个候选
+    }
+  }
+  return { found: false, command: null, version: null }
+})
+
+// 读取选定版本的启动元数据
+ipcMain.handle('version:meta', (_, { gameDir, versionId }) => {
+  const base = resolveBase(gameDir)
+  const jsonFile = path.join(base, 'versions', versionId, versionId + '.json')
+  if (!fs.existsSync(jsonFile)) return null
+  try {
+    const meta = JSON.parse(fs.readFileSync(jsonFile, 'utf8'))
+    return {
+      mainClass: meta.mainClass || null,
+      inheritsFrom: meta.inheritsFrom || null,
+      jar: meta.jar || versionId,
+      assets: meta.assets || null,
+      libraries: (meta.libraries || []).map(l => ({ name: l.name }))
+    }
+  } catch {
+    return null
+  }
+})
+
 // Modrinth 模组搜索代理
 ipcMain.handle('modrinth:search', async (_, { query, gameVersion, loader, limit }) => {
   const params = new URLSearchParams()

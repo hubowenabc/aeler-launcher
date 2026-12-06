@@ -22,7 +22,10 @@ contextBridge.exposeInMainWorld('api', {
     list: (gameDir) => ipcRenderer.invoke('mods:list', gameDir)
   },
   launch: {
-    buildArgs: (cfg) => ipcRenderer.invoke('launch:buildArgs', cfg)
+    buildArgs: (cfg) => ipcRenderer.invoke('launch:buildArgs', cfg),
+    classpath: (payload) => ipcRenderer.invoke('launch:classpath', payload),
+    start: (payload) => ipcRenderer.invoke('launch:start', payload),
+    onLog: (cb) => ipcRenderer.on('game:log', (_, data) => cb(data))
   },
   modrinth: {
     search: (payload) => ipcRenderer.invoke('modrinth:search', payload)

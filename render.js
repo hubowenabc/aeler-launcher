@@ -155,13 +155,21 @@ function renderGamePage() {
     }
     addLog('主类：' + (meta.mainClass || '未知'), 'info')
 
+    const cp = await window.api.launch.classpath({ gameDir: state.gameDir, versionId: ver.id })
+    if (!cp.ok) {
+      addLog('缺少 ' + cp.missing.length + ' 个依赖库，需先下载：', 'warn')
+      cp.missing.slice(0, 10).forEach(m => addLog('  缺失：' + m, 'warn'))
+    } else {
+      addLog('类路径已组装：' + cp.classpath.length + ' 个条目', 'info')
+    }
+
     const args = await window.api.launch.buildArgs({
       maxMem: state.maxMem,
       jvmArgs: state.jvmArgs
     })
     addLog('JVM 参数：' + args.jvmArgs.join(' '), 'info')
-    addLog('依赖库 ' + meta.libraries.length + ' 个，资产包：' + (meta.assets || '默认'), 'info')
-    addLog('游戏进程拉起待接入：下一步解析类路径并执行 java 命令', 'warn')
+    addLog('依赖库 ' + cp.libraries.length + ' 个，资产包：' + (cp.assets || '默认'), 'info')
+    addLog('游戏进程拉起待接入：依赖齐全后即可执行 java 命令', 'warn')
   }
   document.getElementById('clearLogBtn').onclick = clearLog
   renderLog()
@@ -449,6 +457,13 @@ function renderHallPage() {
   document.getElementById('openRepoBtn').onclick = () => window.api.shell.openExternal(repoUrl)
   document.getElementById('openIssueBtn').onclick = () => window.api.shell.openExternal(repoUrl + '/issues')
 }
+
+// 订阅主进程回传的游戏进程日志
+window.api.launch.onLog(({ text, level }) => {
+  text.split(/\r?\n/).forEach(line => {
+    if (line.trim()) addLog(line.trim(), level)
+  })
+})
 
 // ===== 导航绑定 =====
 navBtns.forEach(btn => {

@@ -356,6 +356,42 @@ async function searchOnlineMods() {
   }
 }
 
+async function downloadMod(slug, title, btn) {
+  if (btn) btn.disabled = true
+  addLog('正在获取「' + title + '」版本信息…')
+  try {
+    const versions = await window.api.modrinth.versions(slug)
+    if (!versions || versions.length === 0) {
+      addLog('未找到「' + title + '」的可用版本', 'warn')
+      if (btn) btn.disabled = false
+      return
+    }
+    const f = state.modsFilter
+    const picked = versions.find(v =>
+      (!f.gameVersion || v.gameVersions.includes(f.gameVersion)) &&
+      (!f.loader || v.loaders.some(l => l === f.loader))
+    ) || versions[0]
+    const file = picked.files.find(x => x.primary) || picked.files[0]
+    if (!file) {
+      addLog('该版本没有可下载的文件', 'warn')
+      if (btn) btn.disabled = false
+      return
+    }
+    addLog('正在下载：' + file.filename)
+    const res = await window.api.modrinth.download({
+      gameDir: state.gameDir,
+      url: file.url,
+      filename: file.filename
+    })
+    addLog('已下载到 mods：' + res.filename, 'info')
+    await loadLocalMods()
+    renderModsPage()
+  } catch (e) {
+    addLog('下载失败：' + e.message, 'error')
+    if (btn) btn.disabled = false
+  }
+}
+
 function renderModsPage() {
   const mods = state.localMods
   const online = state.onlineMods
@@ -389,6 +425,7 @@ function renderModsPage() {
               <div class="ver-name">${escapeHtml(m.title)}</div>
               <div class="ver-tag">作者：${escapeHtml(m.author)} · 下载 ${fmtDownloads(m.downloads)}</div>
               <div class="mod-desc">${escapeHtml(m.description || '')}</div>
+              <button class="btn btn-primary mod-dl-btn" data-slug="${escapeHtml(m.slug)}" data-title="${escapeHtml(m.title)}">下载到 mods</button>
             </div>
           </div>`).join('')}
     </div>
@@ -417,6 +454,10 @@ function renderModsPage() {
       const target = await window.api.folder.open({ gameDir: state.gameDir, folder: el.dataset.folder })
       addLog('已打开文件夹：' + target)
     }
+  })
+
+  document.querySelectorAll('.mod-dl-btn').forEach(btn => {
+    btn.onclick = () => downloadMod(btn.dataset.slug, btn.dataset.title, btn)
   })
 
   const searchInput = document.getElementById('modSearch')

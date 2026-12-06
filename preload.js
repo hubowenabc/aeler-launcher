@@ -39,6 +39,10 @@ contextBridge.exposeInMainWorld('api', {
     detect: () => ipcRenderer.invoke('java:detect')
   },
   version: {
-    meta: (payload) => ipcRenderer.invoke('version:meta', payload)
+    meta: (payload) => ipcRenderer.invoke('version:meta', payload),
+    download: (payload) => ipcRenderer.invoke('version:download', payload)
+  },
+  manifest: {
+    list: () => ipcRenderer.invoke('manifest:list')
   }
 })

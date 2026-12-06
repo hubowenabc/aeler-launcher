@@ -304,3 +304,39 @@ body {
 }
 
 .modal-link:hover { text-decoration: underline; }
+
+/* 版本类别方块图标 */
+.mod-icon.block-grass {
+  background:
+    linear-gradient(180deg, #5fae3f 0 28%, #8a5a2b 28% 100%);
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  position: relative;
+}
+.mod-icon.block-grass::after {
+  content: '';
+  position: absolute;
+  inset: 28% 0 0 0;
+  background:
+    radial-gradient(circle at 30% 40%, #7a4a20 2px, transparent 3px),
+    radial-gradient(circle at 70% 60%, #6e431c 2px, transparent 3px),
+    radial-gradient(circle at 50% 80%, #7a4a20 2px, transparent 3px);
+  opacity: 0.5;
+}
+
+.mod-icon.block-gold {
+  background: linear-gradient(135deg, #ffe27a 0%, #f5c518 45%, #d99e06 100%);
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  box-shadow: inset 0 0 8px rgba(255, 255, 255, 0.45);
+}
+
+.mod-icon.block-command {
+  background:
+    radial-gradient(circle at 50% 50%, #c0392b 0 18%, transparent 19%),
+    linear-gradient(135deg, #6b4a2f 0%, #4a3220 100%);
+  border: 1px solid rgba(0, 0, 0, 0.3);
+}
+
+.mod-icon.block-old {
+  background: linear-gradient(135deg, #9a9a9a 0%, #777777 100%);
+  border: 1px solid rgba(0, 0, 0, 0.25);
+}

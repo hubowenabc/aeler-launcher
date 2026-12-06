@@ -28,7 +28,9 @@ contextBridge.exposeInMainWorld('api', {
     onLog: (cb) => ipcRenderer.on('game:log', (_, data) => cb(data))
   },
   modrinth: {
-    search: (payload) => ipcRenderer.invoke('modrinth:search', payload)
+    search: (payload) => ipcRenderer.invoke('modrinth:search', payload),
+    versions: (slug) => ipcRenderer.invoke('modrinth:versions', slug),
+    download: (payload) => ipcRenderer.invoke('modrinth:download', payload)
   },
   shell: {
     openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url)

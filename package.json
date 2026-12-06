@@ -19,7 +19,7 @@
       "!node_modules/**"
     ],
     "win": {
-      "icon": "assets/icons/AEler.ico"
+      "icon": "assets/icons/AEler.png"
     }
   }
 }

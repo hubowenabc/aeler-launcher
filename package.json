@@ -1,0 +1,14 @@
+{
+  "name": "aeler-launcher",
+  "version": "1.0.0",
+  "description": "AEler Launcher",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^32.2.0",
+    "electron-builder": "^25.1.0"
+  }
+}

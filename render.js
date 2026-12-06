@@ -12,6 +12,11 @@ const state = {
   localMods: [],
   onlineMods: [],
   modsFilter: { query: '', gameVersion: '', loader: '' },
+  selectedMods: new Set(),
+  onlineVersions: [],
+  versionFilter: 'release',
+  versionSearch: '',
+  downloading: false,
   scanning: false,
   logs: []
 }
@@ -84,6 +89,31 @@ function escapeHtml(s) {
   }[c]))
 }
 
+// ===== Java 缺失弹窗 =====
+function showJavaDialog() {
+  let mask = document.getElementById('javaMask')
+  if (!mask) {
+    mask = document.createElement('div')
+    mask.id = 'javaMask'
+    mask.className = 'modal-mask'
+    mask.innerHTML = `
+      <div class="modal-box">
+        <p class="modal-text">您没有下载对应的游戏 Java，如果没有，请下载。</p>
+        <div class="modal-actions">
+          <button class="modal-link" id="javaCloseBtn">关闭</button>
+          <button class="modal-link" id="javaDownloadBtn">下载</button>
+        </div>
+      </div>`
+    document.body.appendChild(mask)
+    mask.querySelector('#javaCloseBtn').onclick = () => mask.classList.add('hidden')
+    mask.querySelector('#javaDownloadBtn').onclick = () => {
+      window.api.shell.openExternal('https://www.java.com/zh-CN/download/')
+      mask.classList.add('hidden')
+    }
+  }
+  mask.classList.remove('hidden')
+}
+
 // ===== 页面切换 =====
 function switchPage(name) {
   state.page = name
@@ -99,7 +129,8 @@ function renderPage() {
     settings: renderSettingsPage,
     easter: renderEasterPage,
     mods: renderModsPage,
-    hall: renderHallPage
+    hall: renderHallPage,
+    download: renderDownloadPage
   }
   renderers[state.page]()
 }
@@ -143,7 +174,7 @@ function renderGamePage() {
 
     const java = await window.api.java.detect()
     if (!java.found) {
-      addLog('未检测到 Java，请先安装对应版本的 Java 运行环境', 'error')
+      showJavaDialog()
       return
     }
     addLog('检测到 Java ' + java.version + '：' + java.command, 'info')
@@ -419,7 +450,10 @@ function renderModsPage() {
       ${online.length === 0
         ? '<div class="empty-hint">输入关键词后点击「在线搜索」</div>'
         : online.map(m => `
-          <div class="mod-card">
+          <div class="mod-card ${state.selectedMods.has(m.slug) ? 'checked' : ''}">
+            <label class="mod-check">
+              <input type="checkbox" class="mod-check-input" data-slug="${escapeHtml(m.slug)}" ${state.selectedMods.has(m.slug) ? 'checked' : ''}>
+            </label>
             ${m.iconUrl ? `<img class="mod-icon" src="${escapeHtml(m.iconUrl)}" alt="">` : '<div class="mod-icon placeholder"></div>'}
             <div class="mod-info">
               <div class="ver-name">${escapeHtml(m.title)}</div>
@@ -443,8 +477,12 @@ function renderModsPage() {
   `
   toolbarEl.innerHTML = `
     <div class="section-title">下载管理</div>
-    <div class="tool-item">下载队列（空）</div>
-    <div class="tool-item">本地模组：${mods.length} 个</div>
+    <div class="row" style="margin-bottom:8px">
+      <button class="btn" id="selectAllBtn">全选</button>
+      <button class="btn" id="deselectBtn">取消全选</button>
+    </div>
+    <button class="btn btn-primary" id="batchDlBtn">批量下载（已选 ${state.selectedMods.size}）</button>
+    <div class="tool-item" style="margin-top:8px">本地模组：${mods.length} 个</div>
     <div class="tool-item" data-folder="mods">打开 mods 文件夹</div>
     <div class="tool-item" data-folder="resourcepacks">打开资源包文件夹</div>
     <div class="tool-item" data-folder="shaderpacks">打开光影文件夹</div>
@@ -455,6 +493,38 @@ function renderModsPage() {
       addLog('已打开文件夹：' + target)
     }
   })
+
+  document.querySelectorAll('.mod-check-input').forEach(cb => {
+    cb.onchange = () => {
+      const slug = cb.dataset.slug
+      if (cb.checked) state.selectedMods.add(slug)
+      else state.selectedMods.delete(slug)
+      const card = cb.closest('.mod-card')
+      if (card) card.classList.toggle('checked', cb.checked)
+      const batchBtn = document.getElementById('batchDlBtn')
+      if (batchBtn) batchBtn.textContent = '批量下载（已选 ' + state.selectedMods.size + '）'
+    }
+  })
+
+  document.getElementById('selectAllBtn').onclick = () => {
+    state.onlineMods.forEach(m => state.selectedMods.add(m.slug))
+    renderModsPage()
+  }
+  document.getElementById('deselectBtn').onclick = () => {
+    state.selectedMods.clear()
+    renderModsPage()
+  }
+  document.getElementById('batchDlBtn').onclick = async () => {
+    if (state.selectedMods.size === 0) { addLog('请先勾选要下载的模组', 'warn'); return }
+    const targets = state.onlineMods.filter(m => state.selectedMods.has(m.slug))
+    addLog('开始批量下载 ' + targets.length + ' 个模组…', 'info')
+    for (const m of targets) {
+      await downloadMod(m.slug, m.title, null)
+    }
+    await loadLocalMods()
+    renderModsPage()
+    addLog('批量下载流程结束', 'info')
+  }
 
   document.querySelectorAll('.mod-dl-btn').forEach(btn => {
     btn.onclick = () => downloadMod(btn.dataset.slug, btn.dataset.title, btn)
@@ -511,6 +581,108 @@ function renderHallPage() {
   })
   document.getElementById('openRepoBtn').onclick = () => window.api.shell.openExternal(repoUrl)
   document.getElementById('openIssueBtn').onclick = () => window.api.shell.openExternal(repoUrl + '/issues')
+}
+
+// ----- 8. 下载游戏 -----
+async function loadOnlineVersions() {
+  addLog('正在获取官方版本清单…')
+  try {
+    const data = await window.api.manifest.list()
+    state.onlineVersions = data.versions || []
+    addLog('已获取 ' + state.onlineVersions.length + ' 个版本', 'info')
+  } catch (e) {
+    addLog('版本清单获取失败：' + e.message, 'error')
+  }
+}
+
+function fmtDate(iso) {
+  if (!iso) return '未知时间'
+  return String(iso).slice(0, 10)
+}
+
+function renderDownloadPage() {
+  if (!state.onlineVersions.length) {
+    loadOnlineVersions().then(() => renderDownloadPage())
+    mainEl.innerHTML = '<div class="section-title">下载游戏</div><div class="empty-hint">正在加载版本清单…</div>'
+    toolbarEl.innerHTML = '<div class="section-title">下载管理</div>'
+    return
+  }
+
+  const f = state.versionFilter
+  const q = state.versionSearch.trim().toLowerCase()
+  const list = state.onlineVersions.filter(v => {
+    const typeOk = f === 'release' ? v.type === 'release'
+      : f === 'snapshot' ? v.type === 'snapshot'
+      : (v.type === 'old_beta' || v.type === 'old_alpha')
+    const qOk = !q || v.id.toLowerCase().includes(q)
+    return typeOk && qOk
+  })
+
+  const typeTag = (t) => t === 'release' ? '稳定版' : t === 'snapshot' ? '快照' : '旧版本'
+
+  mainEl.innerHTML = `
+    <div class="section-title">下载游戏</div>
+    <div class="row" style="margin-top:6px">
+      <input class="input" id="versionSearch" placeholder="搜索版本号…" value="${escapeHtml(state.versionSearch)}" style="max-width:260px">
+      <button class="btn" data-filter="release">稳定版</button>
+      <button class="btn" data-filter="snapshot">快照</button>
+      <button class="btn" data-filter="beta">旧版本</button>
+    </div>
+    <div class="mod-grid" style="margin-top:16px">
+      ${list.length === 0
+        ? '<div class="empty-hint">没有匹配的版本</div>'
+        : list.map(v => `
+          <div class="mod-card">
+            <div class="mod-icon placeholder"></div>
+            <div class="mod-info">
+              <div class="ver-name">${escapeHtml(v.name)}</div>
+              <div class="ver-tag"><span class="tag">${typeTag(v.type)}</span>${fmtDate(v.releaseTime)}</div>
+              <div class="mod-desc">官方 ${v.type} 版本，下载后可在启动游戏页选择。</div>
+              <button class="btn btn-primary mod-dl-btn" data-dl-id="${escapeHtml(v.id)}" data-dl-url="${escapeHtml(v.url)}" data-dl-name="${escapeHtml(v.name)}">下载版本</button>
+            </div>
+          </div>`).join('')}
+    </div>
+  `
+
+  toolbarEl.innerHTML = `
+    <div class="section-title">下载管理</div>
+    <div class="tool-item">在线版本：${state.onlineVersions.length} 个</div>
+    <div class="tool-item">当前筛选：${f === 'release' ? '稳定版' : f === 'snapshot' ? '快照' : '旧版本'}</div>
+    <div class="tool-item">下载队列（框架阶段）</div>
+  `
+
+  mainEl.querySelectorAll('[data-filter]').forEach(btn => {
+    btn.onclick = () => {
+      state.versionFilter = btn.dataset.filter
+      renderDownloadPage()
+    }
+  })
+  const searchInput = document.getElementById('versionSearch')
+  searchInput.oninput = () => { state.versionSearch = searchInput.value }
+  searchInput.onkeydown = (e) => { if (e.key === 'Enter') renderDownloadPage() }
+
+  mainEl.querySelectorAll('[data-dl-id]').forEach(btn => {
+    btn.onclick = async () => {
+      if (state.downloading) { addLog('已有下载任务进行中，请稍候', 'warn'); return }
+      state.downloading = true
+      btn.disabled = true
+      try {
+        addLog('正在下载版本：' + btn.dataset.dlName)
+        const res = await window.api.version.download({
+          gameDir: state.gameDir,
+          versionId: btn.dataset.dlId,
+          manifestUrl: btn.dataset.dlUrl
+        })
+        addLog('版本元数据已保存：' + res.versionId, 'info')
+        await scanVersions()
+      } catch (e) {
+        addLog('版本下载失败：' + e.message, 'error')
+        btn.disabled = false
+      } finally {
+        state.downloading = false
+      }
+    }
+  })
 }
 
 // 订阅主进程回传的游戏进程日志

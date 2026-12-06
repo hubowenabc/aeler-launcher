@@ -1,7 +1,7 @@
 {
   "name": "aeler-launcher",
   "version": "1.0.0",
-  "description": "AEler Launcher",
+  "description": "AEler Launcher - Minecraft Launcher",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

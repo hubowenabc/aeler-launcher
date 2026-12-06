@@ -8,9 +8,10 @@ function loadConfig() {
   try {
     return JSON.parse(fs.readFileSync(configPath, 'utf8'))
   } catch {
-    return { theme: 'system' }
+    return { theme: 'system', username: 'Player', versions: [] }
   }
 }
+
 function saveConfig(cfg) {
   fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2))
 }
@@ -32,6 +33,7 @@ function createWindow() {
 }
 
 app.whenReady().then(createWindow)
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
@@ -43,4 +45,13 @@ ipcMain.handle('theme:set', (_, mode) => {
   saveConfig(cfg)
   return mode
 })
+
 ipcMain.handle('theme:get', () => nativeTheme.themeSource)
+
+ipcMain.handle('config:get', () => loadConfig())
+
+ipcMain.handle('config:save', (_, patch) => {
+  const cfg = Object.assign(loadConfig(), patch)
+  saveConfig(cfg)
+  return cfg
+})

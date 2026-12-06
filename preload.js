@@ -1,5 +1,12 @@
 const { contextBridge, ipcRenderer } = require('electron')
-contextBridge.exposeInMainWorld('themeAPI', {
-  set: (m) => ipcRenderer.invoke('theme:set', m),
-  get: () => ipcRenderer.invoke('theme:get')
+
+contextBridge.exposeInMainWorld('api', {
+  theme: {
+    set: (mode) => ipcRenderer.invoke('theme:set', mode),
+    get: () => ipcRenderer.invoke('theme:get')
+  },
+  config: {
+    get: () => ipcRenderer.invoke('config:get'),
+    save: (patch) => ipcRenderer.invoke('config:save', patch)
+  }
 })

@@ -1,24 +1,264 @@
-const pages = {
-  game: {main:'启动游戏页面：版本列表、启动按钮、日志',toolbar:'版本选择列表'},
-  user: {main:'用户页面：昵称管理',toolbar:'已保存昵称列表'},
-  about: {main:'AEler Launcher v1.0',toolbar:'项目信息'},
-  settings: {main:'游戏设置',toolbar:'主题、目录、内存、JVM'},
-  easter: {main:'彩蛋页面',toolbar:'彩蛋选项'},
-  mods: {main:'模组卡片列表',toolbar:'搜索、筛选、下载队列'},
-  hall: {main:'交流大厅',toolbar:'社群链接、反馈入口'}
+// ===== 全局状态 =====
+const state = {
+  page: 'game',
+  theme: 'system',
+  username: 'Player',
+  savedNames: [],
+  selectedVersion: null,
+  versions: [
+    { id: '1.21.1-forge', name: '1.21.1', loader: 'Forge', type: 'forge' },
+    { id: '1.20.1-fabric', name: '1.20.1', loader: 'Fabric', type: 'fabric' },
+    { id: '1.19.4-vanilla', name: '1.19.4', loader: '原版', type: 'vanilla' }
+  ],
+  logs: []
 }
-const mainEl = document.querySelector('.main-content')
-const toolbarEl = document.querySelector('.right-toolbar')
+
+const mainEl = document.getElementById('mainContent')
+const toolbarEl = document.getElementById('rightToolbar')
 const navBtns = document.querySelectorAll('.nav-btn')
 
-function switchPage(name){
-  const p = pages[name]
-  mainEl.innerText = p.main
-  toolbarEl.innerText = p.toolbar
-  navBtns.forEach(b=>b.classList.toggle('active',b.dataset.page === name))
+async function init() {
+  const cfg = await window.api.config.get()
+  state.theme = cfg.theme || 'system'
+  state.username = cfg.username || 'Player'
+  state.savedNames = Array.isArray(cfg.savedNames) ? cfg.savedNames : []
+  applyTheme(state.theme)
+  switchPage('game')
 }
-navBtns.forEach(btn=>btn.onclick = ()=>switchPage(btn.dataset.page))
 
-window.themeAPI.get().then(t=>{
-  document.body.dataset.theme = t
+function applyTheme(mode) {
+  state.theme = mode
+  document.body.dataset.theme = mode
+}
+
+async function saveConfig(patch) {
+  await window.api.config.save(patch)
+}
+
+function addLog(text, level = 'info') {
+  state.logs.push({ text, level, time: new Date().toLocaleTimeString() })
+  renderLog()
+}
+
+function renderLog() {
+  const box = document.getElementById('logBox')
+  if (!box) return
+  box.innerHTML = state.logs.map(l =>
+    `<div class="log-line ${l.level}">[${l.time}] ${escapeHtml(l.text)}</div>`
+  ).join('')
+  box.scrollTop = box.scrollHeight
+}
+
+function clearLog() {
+  state.logs = []
+  renderLog()
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]))
+}
+
+function switchPage(name) {
+  state.page = name
+  navBtns.forEach(b => b.classList.toggle('active', b.dataset.page === name))
+  renderPage()
+}
+
+function renderPage() {
+  const renderers = {
+    game: renderGamePage,
+    user: renderUserPage,
+    about: renderAboutPage,
+    settings: renderSettingsPage,
+    easter: renderEasterPage,
+    mods: renderModsPage,
+    hall: renderHallPage
+  }
+  renderers[state.page]()
+}
+
+function renderGamePage() {
+  const ver = state.versions.find(v => v.id === state.selectedVersion)
+  mainEl.innerHTML = `
+    <div class="section-title">启动游戏</div>
+    <div class="row">
+      <span class="empty-hint">当前版本：${ver ? ver.name + ' · ' + ver.loader : '未选择'}</span>
+      <span class="spacer"></span>
+      <button class="btn" id="clearLogBtn">清空日志</button>
+      <button class="btn btn-primary" id="startBtn">启动游戏</button>
+    </div>
+    <div class="log-box" id="logBox"></div>
+  `
+  toolbarEl.innerHTML = `
+    <div class="section-title">版本列表</div>
+    ${state.versions.map(v => `
+      <div class="tool-item ${v.id === state.selectedVersion ? 'active' : ''}" data-ver="${v.id}">
+        <div class="ver-name">${v.name}</div>
+        <div class="ver-tag"><span class="tag">${v.loader}</span></div>
+      </div>
+    `).join('')}
+  `
+  toolbarEl.querySelectorAll('[data-ver]').forEach(el => {
+    el.onclick = () => {
+      state.selectedVersion = el.dataset.ver
+      renderGamePage()
+      addLog('已选择版本：' + el.querySelector('.ver-name').textContent)
+    }
+  })
+  document.getElementById('startBtn').onclick = () => {
+    if (!ver) { addLog('请先在右侧选择一个版本', 'warn'); return }
+    addLog('正在启动 ' + ver.name + '（' + ver.loader + '）…', 'info')
+    addLog('启动功能待接入：后续将调用本地 Java 与游戏实例', 'warn')
+  }
+  document.getElementById('clearLogBtn').onclick = clearLog
+  renderLog()
+}
+
+function renderUserPage() {
+  mainEl.innerHTML = `
+    <div class="section-title">用户</div>
+    <label class="label">离线昵称</label>
+    <div class="row">
+      <input class="input" id="nameInput" value="${escapeHtml(state.username)}" style="max-width:260px">
+      <button class="btn btn-primary" id="saveNameBtn">保存昵称</button>
+    </div>
+    <p class="empty-hint" style="margin-top:12px">正版 / 外置登录入口将在后续版本接入。</p>
+  `
+  toolbarEl.innerHTML = `
+    <div class="section-title">已保存昵称</div>
+    ${state.savedNames.length === 0
+      ? '<div class="empty-hint">暂无保存的昵称</div>'
+      : state.savedNames.map(n => `
+          <div class="tool-item ${n === state.username ? 'active' : ''}" data-name="${escapeHtml(n)}">
+            ${escapeHtml(n)}
+          </div>`).join('')}
+  `
+  toolbarEl.querySelectorAll('[data-name]').forEach(el => {
+    el.onclick = () => {
+      state.username = el.dataset.name
+      saveConfig({ username: state.username })
+      renderUserPage()
+    }
+  })
+  document.getElementById('saveNameBtn').onclick = () => {
+    const v = document.getElementById('nameInput').value.trim()
+    if (!v) return
+    state.username = v
+    if (!state.savedNames.includes(v)) state.savedNames.push(v)
+    saveConfig({ username: v, savedNames: state.savedNames })
+    renderUserPage()
+  }
+}
+
+function renderAboutPage() {
+  mainEl.innerHTML = `
+    <div class="section-title">关于我们</div>
+    <h2>AEler Launcher</h2>
+    <p class="empty-hint" style="margin-top:10px">版本 1.0.0 · 基于 Electron 开发的 Minecraft 启动器。</p>
+    <p class="empty-hint" style="margin-top:6px">项目仍在持续开发中，功能将逐步完善。</p>
+  `
+  toolbarEl.innerHTML = `
+    <div class="section-title">项目信息</div>
+    <div class="tool-item">版本号：1.0.0</div>
+    <div class="tool-item">技术栈：HTML / CSS / JavaScript / Electron</div>
+    <div class="tool-item">仓库：github.com/hubowenabc/aeler-launcher</div>
+  `
+}
+
+function renderSettingsPage() {
+  mainEl.innerHTML = `
+    <div class="section-title">游戏设置</div>
+    <label class="label">主题</label>
+    <div class="row" id="themeRow">
+      <button class="btn ${state.theme === 'light' ? 'btn-primary' : ''}" data-theme="light">浅色</button>
+      <button class="btn ${state.theme === 'dark' ? 'btn-primary' : ''}" data-theme="dark">深色</button>
+      <button class="btn ${state.theme === 'system' ? 'btn-primary' : ''}" data-theme="system">跟随系统</button>
+    </div>
+    <label class="label">最大内存 (MB)</label>
+    <input class="input" id="maxMem" type="number" value="4096" style="max-width:200px">
+    <label class="label">JVM 参数</label>
+    <input class="input" id="jvmArgs" placeholder="-XX:+UseG1GC">
+    <div style="margin-top:14px">
+      <button class="btn btn-primary" id="saveSettingsBtn">保存设置</button>
+    </div>
+  `
+  toolbarEl.innerHTML = `
+    <div class="section-title">设置项</div>
+    <div class="tool-item">主题切换</div>
+    <div class="tool-item">游戏目录选择（待接入）</div>
+    <div class="tool-item">内存设置</div>
+    <div class="tool-item">全局 JVM 参数</div>
+  `
+  mainEl.querySelectorAll('#themeRow [data-theme]').forEach(btn => {
+    btn.onclick = async () => {
+      await window.api.theme.set(btn.dataset.theme)
+      applyTheme(btn.dataset.theme)
+      renderSettingsPage()
+    }
+  })
+  document.getElementById('saveSettingsBtn').onclick = () => {
+    addLog('设置已保存（本地配置）')
+  }
+}
+
+function renderEasterPage() {
+  mainEl.innerHTML = `
+    <div class="section-title">千万别点</div>
+    <p class="empty-hint">这里什么都不会发生……大概。</p>
+    <div style="margin-top:16px">
+      <button class="btn" id="easterBtn">我就点一下</button>
+    </div>
+  `
+  toolbarEl.innerHTML = `<div class="section-title">彩蛋</div><div class="empty-hint">嘘</div>`
+  let count = 0
+  document.getElementById('easterBtn').onclick = () => {
+    count++
+    addLog('你点了第 ' + count + ' 下', count > 5 ? 'warn' : 'info')
+  }
+}
+
+function renderModsPage() {
+  mainEl.innerHTML = `
+    <div class="section-title">模组下载</div>
+    <p class="empty-hint">模组列表将在接入 Modrinth 接口后展示。当前为页面框架。</p>
+    <div class="row" style="margin-top:14px">
+      <input class="input" placeholder="搜索模组…" style="max-width:260px">
+      <select class="input" style="max-width:160px">
+        <option>全部版本</option>
+        <option>1.21.1</option>
+        <option>1.20.1</option>
+      </select>
+      <select class="input" style="max-width:160px">
+        <option>全部加载器</option>
+        <option>Forge</option>
+        <option>Fabric</option>
+      </select>
+    </div>
+  `
+  toolbarEl.innerHTML = `
+    <div class="section-title">下载管理</div>
+    <div class="tool-item">下载队列（空）</div>
+    <div class="tool-item">已安装模组（待接入）</div>
+  `
+}
+
+function renderHallPage() {
+  mainEl.innerHTML = `
+    <div class="section-title">交流大厅</div>
+    <p class="empty-hint">社区公告与反馈入口（后续接入）。</p>
+  `
+  toolbarEl.innerHTML = `
+    <div class="section-title">快捷入口</div>
+    <div class="tool-item">QQ 交流群（待添加）</div>
+    <div class="tool-item">问题反馈（Issue）</div>
+    <div class="tool-item">项目主页</div>
+  `
+}
+
+navBtns.forEach(btn => {
+  btn.onclick = () => switchPage(btn.dataset.page)
 })
+
+init()

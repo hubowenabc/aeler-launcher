@@ -433,6 +433,21 @@ ipcMain.handle('modrinth:download', async (_, { gameDir, url, filename }) => {
 })
 
 // Mojang 官方版本清单（稳定版 / 快照 / 旧版本）
+// 愚人节（April Fools）历史版本白名单 + 关键词兜底
+const APRIL_FOOLS_IDS = new Set([
+  '15w14a', '1.RV-Pre1', '3D Shareware v1.34',
+  '20w14infinite', '22w13oneblockatatime', '23w13a_or_b',
+  '24w14potato', '25w14craftmine', '2.0'
+])
+const APRIL_FOOLS_RE = /infinite|potato|craftmine|shareware|oneblock|or_b|1\.RV|15w14a/i
+
+function classifyVersion(v) {
+  if (v.type === 'release') return 'release'
+  if (v.type === 'old_beta' || v.type === 'old_alpha') return 'old'
+  if (APRIL_FOOLS_IDS.has(v.id) || APRIL_FOOLS_RE.test(v.id)) return 'april'
+  return 'snapshot'
+}
+
 ipcMain.handle('manifest:list', async () => {
   const resp = await fetch('https://launchermeta.mojang.com/mc/game/version_manifest_v2.json', {
     headers: { 'User-Agent': 'AElerLauncher/1.0 (local launcher)' }
@@ -442,6 +457,7 @@ ipcMain.handle('manifest:list', async () => {
   const versions = (data.versions || []).map(v => ({
     id: v.id,
     type: v.type,
+    category: classifyVersion(v),
     releaseTime: v.releaseTime,
     time: v.time,
     url: v.url,

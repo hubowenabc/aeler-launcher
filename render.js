@@ -611,32 +611,37 @@ function renderDownloadPage() {
   const f = state.versionFilter
   const q = state.versionSearch.trim().toLowerCase()
   const list = state.onlineVersions.filter(v => {
-    const typeOk = f === 'release' ? v.type === 'release'
-      : f === 'snapshot' ? v.type === 'snapshot'
-      : (v.type === 'old_beta' || v.type === 'old_alpha')
+    const catOk = f === 'all' || v.category === f
     const qOk = !q || v.id.toLowerCase().includes(q)
-    return typeOk && qOk
+    return catOk && qOk
   })
 
-  const typeTag = (t) => t === 'release' ? '稳定版' : t === 'snapshot' ? '快照' : '旧版本'
+  const categoryMeta = {
+    release: { label: '正式版', block: 'block-grass' },
+    snapshot: { label: '测试版', block: 'block-command' },
+    april: { label: '愚人节', block: 'block-gold' },
+    old: { label: '旧版本', block: 'block-old' }
+  }
+  const metaOf = (v) => categoryMeta[v.category] || categoryMeta.old
 
   mainEl.innerHTML = `
     <div class="section-title">下载游戏</div>
     <div class="row" style="margin-top:6px">
       <input class="input" id="versionSearch" placeholder="搜索版本号…" value="${escapeHtml(state.versionSearch)}" style="max-width:260px">
-      <button class="btn" data-filter="release">稳定版</button>
-      <button class="btn" data-filter="snapshot">快照</button>
-      <button class="btn" data-filter="beta">旧版本</button>
+      <button class="btn ${f === 'release' ? 'btn-primary' : ''}" data-filter="release">正式版</button>
+      <button class="btn ${f === 'snapshot' ? 'btn-primary' : ''}" data-filter="snapshot">测试版</button>
+      <button class="btn ${f === 'april' ? 'btn-primary' : ''}" data-filter="april">愚人节</button>
+      <button class="btn ${f === 'old' ? 'btn-primary' : ''}" data-filter="old">旧版本</button>
     </div>
     <div class="mod-grid" style="margin-top:16px">
       ${list.length === 0
         ? '<div class="empty-hint">没有匹配的版本</div>'
         : list.map(v => `
           <div class="mod-card">
-            <div class="mod-icon placeholder"></div>
+            <div class="mod-icon ${metaOf(v).block}" title="${metaOf(v).label}"></div>
             <div class="mod-info">
               <div class="ver-name">${escapeHtml(v.name)}</div>
-              <div class="ver-tag"><span class="tag">${typeTag(v.type)}</span>${fmtDate(v.releaseTime)}</div>
+              <div class="ver-tag"><span class="tag">${metaOf(v).label}</span>${fmtDate(v.releaseTime)}</div>
               <div class="mod-desc">官方 ${v.type} 版本，下载后可在启动游戏页选择。</div>
               <button class="btn btn-primary mod-dl-btn" data-dl-id="${escapeHtml(v.id)}" data-dl-url="${escapeHtml(v.url)}" data-dl-name="${escapeHtml(v.name)}">下载版本</button>
             </div>
@@ -647,7 +652,7 @@ function renderDownloadPage() {
   toolbarEl.innerHTML = `
     <div class="section-title">下载管理</div>
     <div class="tool-item">在线版本：${state.onlineVersions.length} 个</div>
-    <div class="tool-item">当前筛选：${f === 'release' ? '稳定版' : f === 'snapshot' ? '快照' : '旧版本'}</div>
+    <div class="tool-item">当前筛选：${f === 'all' ? '全部' : (categoryMeta[f] ? categoryMeta[f].label : f)}</div>
     <div class="tool-item">下载队列（框架阶段）</div>
   `
 

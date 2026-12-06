@@ -9,6 +9,7 @@ const state = {
   maxMem: 4096,
   jvmArgs: '',
   versions: [],
+  localMods: [],
   scanning: false,
   logs: []
 }
@@ -29,6 +30,7 @@ async function init() {
   applyTheme(state.theme)
   switchPage('game')
   await scanVersions()
+  await loadLocalMods()
 }
 
 async function scanVersions() {
@@ -133,10 +135,15 @@ function renderGamePage() {
     }
   })
   document.getElementById('refreshBtn').onclick = () => scanVersions()
-  document.getElementById('startBtn').onclick = () => {
+  document.getElementById('startBtn').onclick = async () => {
     if (!ver) { addLog('请先在右侧选择一个版本', 'warn'); return }
-    addLog('正在启动 ' + ver.name + '（' + ver.loader + '）…', 'info')
-    addLog('启动功能待接入：后续将调用本地 Java 与游戏实例', 'warn')
+    const args = await window.api.launch.buildArgs({
+      maxMem: state.maxMem,
+      jvmArgs: state.jvmArgs
+    })
+    addLog('启动版本：' + ver.name + '（' + ver.loader + '）', 'info')
+    addLog('JVM 参数：' + args.jvmArgs.join(' '), 'info')
+    addLog('游戏实例拉起待接入：需要本地 Java 与版本依赖解析', 'warn')
   }
   document.getElementById('clearLogBtn').onclick = clearLog
   renderLog()
@@ -280,12 +287,24 @@ function renderEasterPage() {
 }
 
 // ----- 6. 模组下载 -----
+async function loadLocalMods() {
+  const res = await window.api.mods.list(state.gameDir)
+  state.localMods = res.mods || []
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  return (bytes / 1024 / 1024).toFixed(2) + ' MB'
+}
+
 function renderModsPage() {
+  const mods = state.localMods
   mainEl.innerHTML = `
     <div class="section-title">模组下载</div>
-    <p class="empty-hint">模组列表将在接入 Modrinth 接口后展示。当前为页面框架。</p>
+    <p class="empty-hint">在线模组列表将在接入 Modrinth 接口后展示。</p>
     <div class="row" style="margin-top:14px">
-      <input class="input" placeholder="搜索模组…" style="max-width:260px">
+      <input class="input" id="modSearch" placeholder="搜索本地模组…" style="max-width:260px">
       <select class="input" style="max-width:160px">
         <option>全部版本</option>
         <option>1.21.1</option>
@@ -296,13 +315,49 @@ function renderModsPage() {
         <option>Forge</option>
         <option>Fabric</option>
       </select>
+      <button class="btn" id="refreshModsBtn">刷新本地模组</button>
+    </div>
+    <div id="localModList" style="margin-top:16px">
+      ${mods.length === 0
+        ? '<div class="empty-hint">本地 mods 文件夹暂无模组文件</div>'
+        : mods.map(m => `
+          <div class="ver-item">
+            <div class="ver-name">${escapeHtml(m.name)}</div>
+            <div class="ver-tag">${formatSize(m.size)}</div>
+          </div>`).join('')}
     </div>
   `
   toolbarEl.innerHTML = `
     <div class="section-title">下载管理</div>
     <div class="tool-item">下载队列（空）</div>
-    <div class="tool-item">已安装模组（待接入）</div>
+    <div class="tool-item">本地模组：${mods.length} 个</div>
+    <div class="tool-item" data-folder="mods">打开 mods 文件夹</div>
+    <div class="tool-item" data-folder="resourcepacks">打开资源包文件夹</div>
+    <div class="tool-item" data-folder="shaderpacks">打开光影文件夹</div>
   `
+  toolbarEl.querySelectorAll('[data-folder]').forEach(el => {
+    el.onclick = async () => {
+      const target = await window.api.folder.open({ gameDir: state.gameDir, folder: el.dataset.folder })
+      addLog('已打开文件夹：' + target)
+    }
+  })
+  document.getElementById('refreshModsBtn').onclick = async () => {
+    await loadLocalMods()
+    renderModsPage()
+    addLog('本地模组列表已刷新：' + state.localMods.length + ' 个')
+  }
+  const search = document.getElementById('modSearch')
+  search.oninput = () => {
+    const kw = search.value.trim().toLowerCase()
+    const box = document.getElementById('localModList')
+    box.innerHTML = mods.filter(m => m.name.toLowerCase().includes(kw))
+      .map(m => `
+        <div class="ver-item">
+          <div class="ver-name">${escapeHtml(m.name)}</div>
+          <div class="ver-tag">${formatSize(m.size)}</div>
+        </div>`).join('')
+      || '<div class="empty-hint">没有匹配的模组</div>'
+  }
 }
 
 // ----- 7. 交流大厅 -----
@@ -313,10 +368,19 @@ function renderHallPage() {
   `
   toolbarEl.innerHTML = `
     <div class="section-title">快捷入口</div>
+    <div class="tool-item" data-folder="saves">打开存档文件夹</div>
+    <div class="tool-item" data-folder="mods">打开 mods 文件夹</div>
+    <div class="tool-item" data-folder="resourcepacks">打开资源包文件夹</div>
     <div class="tool-item">QQ 交流群（待添加）</div>
     <div class="tool-item">问题反馈（Issue）</div>
     <div class="tool-item">项目主页</div>
   `
+  toolbarEl.querySelectorAll('[data-folder]').forEach(el => {
+    el.onclick = async () => {
+      const target = await window.api.folder.open({ gameDir: state.gameDir, folder: el.dataset.folder })
+      addLog('已打开文件夹：' + target)
+    }
+  })
 }
 
 // ===== 导航绑定 =====

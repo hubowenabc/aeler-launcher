@@ -1,4 +1,4 @@
-const { app, BrowserWindow, nativeTheme, ipcMain, dialog } = require('electron')
+const { app, BrowserWindow, nativeTheme, ipcMain, dialog, shell } = require('electron')
 const path = require('path')
 const fs = require('fs')
 
@@ -117,4 +117,56 @@ ipcMain.handle('versions:scan', (_, gameDir) => {
 
   list.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }))
   return { base, versions: list, missing: false }
+})
+
+// 解析游戏根目录
+function resolveBase(gameDir) {
+  return gameDir || path.join(app.getPath('appData'), '.minecraft')
+}
+
+// 打开游戏内文件夹
+ipcMain.handle('folder:open', (_, { gameDir, folder }) => {
+  const base = resolveBase(gameDir)
+  const target = path.join(base, folder)
+  if (!fs.existsSync(target)) fs.mkdirSync(target, { recursive: true })
+  shell.openPath(target)
+  return target
+})
+
+// 读取本地 mods 列表
+ipcMain.handle('mods:list', (_, gameDir) => {
+  const base = resolveBase(gameDir)
+  const modsDir = path.join(base, 'mods')
+  if (!fs.existsSync(modsDir)) return { mods: [], modsDir }
+
+  let files = []
+  try {
+    files = fs.readdirSync(modsDir, { withFileTypes: true })
+  } catch {
+    return { mods: [], modsDir }
+  }
+
+  const mods = files
+    .filter(f => f.isFile() && /\.(jar|zip)$/i.test(f.name))
+    .map(f => {
+      const full = path.join(modsDir, f.name)
+      let size = 0
+      try { size = fs.statSync(full).size } catch { /* 忽略 */ }
+      return { name: f.name, size, path: full }
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+
+  return { mods, modsDir }
+})
+
+// 组装启动参数（内存 + JVM）
+ipcMain.handle('launch:buildArgs', (_, cfg) => {
+  const maxMem = Number(cfg.maxMem) || 4096
+  const jvmExtra = (cfg.jvmArgs || '').trim()
+  const jvmArgs = [
+    `-Xmx${maxMem}M`,
+    `-Xms${Math.min(maxMem, 1024)}M`
+  ]
+  if (jvmExtra) jvmArgs.push(...jvmExtra.split(/\s+/).filter(Boolean))
+  return { jvmArgs, maxMem }
 })

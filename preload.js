@@ -14,5 +14,14 @@ contextBridge.exposeInMainWorld('api', {
   },
   dialog: {
     pickFolder: () => ipcRenderer.invoke('dialog:pickFolder')
+  },
+  folder: {
+    open: (payload) => ipcRenderer.invoke('folder:open', payload)
+  },
+  mods: {
+    list: (gameDir) => ipcRenderer.invoke('mods:list', gameDir)
+  },
+  launch: {
+    buildArgs: (cfg) => ipcRenderer.invoke('launch:buildArgs', cfg)
   }
 })

@@ -327,8 +327,9 @@ function renderModsPage() {
       <input class="input" id="modSearch" placeholder="搜索在线模组…" value="${escapeHtml(state.modsFilter.query)}" style="max-width:260px">
       <select class="input" id="filterVersion" style="max-width:160px">
         <option value="">全部版本</option>
-        <option value="1.21.1" ${state.modsFilter.gameVersion === '1.21.1' ? 'selected' : ''}>1.21.1</option>
-        <option value="1.20.1" ${state.modsFilter.gameVersion === '1.20.1' ? 'selected' : ''}>1.20.1</option>
+        ${[...new Set(state.versions.map(v => v.name))].map(v =>
+          `<option value="${escapeHtml(v)}" ${state.modsFilter.gameVersion === v ? 'selected' : ''}>${escapeHtml(v)}</option>`
+        ).join('')}
       </select>
       <select class="input" id="filterLoader" style="max-width:160px">
         <option value="">全部加载器</option>
@@ -403,18 +404,22 @@ function renderModsPage() {
 
 // ----- 7. 交流大厅 -----
 function renderHallPage() {
+  const repoUrl = 'https://github.com/hubowenabc/aeler-launcher'
   mainEl.innerHTML = `
     <div class="section-title">交流大厅</div>
-    <p class="empty-hint">社区公告与反馈入口（后续接入）。</p>
+    <p class="empty-hint">这里放置社区公告、反馈与项目入口。</p>
+    <div class="row" style="margin-top:16px">
+      <button class="btn" id="openRepoBtn">打开项目主页</button>
+      <button class="btn" id="openIssueBtn">提交问题反馈</button>
+    </div>
   `
   toolbarEl.innerHTML = `
     <div class="section-title">快捷入口</div>
     <div class="tool-item" data-folder="saves">打开存档文件夹</div>
     <div class="tool-item" data-folder="mods">打开 mods 文件夹</div>
     <div class="tool-item" data-folder="resourcepacks">打开资源包文件夹</div>
-    <div class="tool-item">QQ 交流群（待添加）</div>
-    <div class="tool-item">问题反馈（Issue）</div>
-    <div class="tool-item">项目主页</div>
+    <div class="tool-item" data-link="${escapeHtml(repoUrl)}">项目主页</div>
+    <div class="tool-item" data-link="${escapeHtml(repoUrl + '/issues')}">问题反馈（Issue）</div>
   `
   toolbarEl.querySelectorAll('[data-folder]').forEach(el => {
     el.onclick = async () => {
@@ -422,6 +427,11 @@ function renderHallPage() {
       addLog('已打开文件夹：' + target)
     }
   })
+  toolbarEl.querySelectorAll('[data-link]').forEach(el => {
+    el.onclick = () => window.api.shell.openExternal(el.dataset.link)
+  })
+  document.getElementById('openRepoBtn').onclick = () => window.api.shell.openExternal(repoUrl)
+  document.getElementById('openIssueBtn').onclick = () => window.api.shell.openExternal(repoUrl + '/issues')
 }
 
 // ===== 导航绑定 =====

@@ -26,5 +26,8 @@ contextBridge.exposeInMainWorld('api', {
   },
   modrinth: {
     search: (payload) => ipcRenderer.invoke('modrinth:search', payload)
+  },
+  shell: {
+    openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url)
   }
 })

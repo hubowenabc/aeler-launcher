@@ -171,6 +171,11 @@ ipcMain.handle('launch:buildArgs', (_, cfg) => {
   return { jvmArgs, maxMem }
 })
 
+// 外部链接在默认浏览器打开
+ipcMain.handle('shell:openExternal', (_, url) => {
+  return shell.openExternal(url)
+})
+
 // Modrinth 模组搜索代理
 ipcMain.handle('modrinth:search', async (_, { query, gameVersion, loader, limit }) => {
   const params = new URLSearchParams()

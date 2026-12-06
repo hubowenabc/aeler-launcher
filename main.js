@@ -396,3 +396,36 @@ ipcMain.handle('modrinth:search', async (_, { query, gameVersion, loader, limit 
     versions: h.versions
   }))
 })
+
+// 取某模组的版本列表（含游戏版本、加载器、文件下载地址）
+ipcMain.handle('modrinth:versions', async (_, slug) => {
+  if (!slug) throw new Error('缺少模组标识')
+  const resp = await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(slug)}/version`, {
+    headers: { 'User-Agent': 'AElerLauncher/1.0 (local launcher)' }
+  })
+  if (!resp.ok) throw new Error('版本列表请求失败：' + resp.status)
+  const list = await resp.json()
+  return (list || []).map(v => ({
+    id: v.id,
+    versionNumber: v.version_number,
+    gameVersions: v.game_versions || [],
+    loaders: v.loaders || [],
+    date: v.date_published || null,
+    files: (v.files || []).map(f => ({
+      url: f.url,
+      filename: f.filename,
+      primary: !!f.primary
+    }))
+  }))
+})
+
+// 下载模组文件到本地 mods 目录
+ipcMain.handle('modrinth:download', async (_, { gameDir, url, filename }) => {
+  const base = resolveBase(gameDir)
+  const modsDir = path.join(base, 'mods')
+  ensureDir(modsDir)
+  const safeName = (filename || 'mod.jar').replace(/[\\/:*?"<>|]/g, '_')
+  const dest = path.join(modsDir, safeName)
+  await downloadFile(url, dest, 3)
+  return { path: dest, filename: safeName }
+})

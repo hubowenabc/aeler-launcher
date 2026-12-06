@@ -39,6 +39,7 @@ body {
   flex-direction: column;
 }
 
+/* 顶部导航 */
 .top-nav {
   display: flex;
   background: var(--panel);
@@ -58,6 +59,7 @@ body {
 .nav-btn:hover { background: var(--hover); }
 .nav-btn.active { background: var(--active); font-weight: 600; }
 
+/* 布局 */
 .container {
   display: flex;
   flex: 1;
@@ -78,6 +80,7 @@ body {
   overflow: auto;
 }
 
+/* 通用控件 */
 .section-title {
   font-size: 15px;
   font-weight: 600;
@@ -134,6 +137,7 @@ body {
 .tool-item:hover { background: var(--hover); }
 .tool-item.active { background: var(--active); }
 
+/* 版本列表 */
 .ver-item {
   padding: 12px;
   border-radius: 8px;
@@ -215,6 +219,15 @@ body {
 }
 
 .mod-info { flex: 1; min-width: 0; }
+.mod-dl-btn {
+  margin-top: 10px;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+.mod-dl-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 .mod-desc {
   margin-top: 6px;
   font-size: 13px;

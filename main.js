@@ -18,12 +18,14 @@ function saveConfig(cfg) {
 }
 
 function createWindow() {
+  const iconPath = path.join(__dirname, 'assets', 'icons', 'AEler.png')
   const win = new BrowserWindow({
     width: 1050,
     height: 650,
     minWidth: 850,
     minHeight: 520,
     title: 'AEler Launcher',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js')
     }
@@ -428,4 +430,35 @@ ipcMain.handle('modrinth:download', async (_, { gameDir, url, filename }) => {
   const dest = path.join(modsDir, safeName)
   await downloadFile(url, dest, 3)
   return { path: dest, filename: safeName }
+})
+
+// Mojang 官方版本清单（稳定版 / 快照 / 旧版本）
+ipcMain.handle('manifest:list', async () => {
+  const resp = await fetch('https://launchermeta.mojang.com/mc/game/version_manifest_v2.json', {
+    headers: { 'User-Agent': 'AElerLauncher/1.0 (local launcher)' }
+  })
+  if (!resp.ok) throw new Error('版本清单请求失败：' + resp.status)
+  const data = await resp.json()
+  const versions = (data.versions || []).map(v => ({
+    id: v.id,
+    type: v.type,
+    releaseTime: v.releaseTime,
+    time: v.time,
+    url: v.url,
+    name: v.id
+  }))
+  return { latest: data.latest || {}, versions }
+})
+
+// 下载指定版本的元数据 json 到本地 versions 目录（jar / 资产在后续迭代补全）
+ipcMain.handle('version:download', async (_, { gameDir, versionId, manifestUrl }) => {
+  const base = resolveBase(gameDir)
+  const versionsDir = path.join(base, 'versions', versionId)
+  ensureDir(versionsDir)
+  const jsonDest = path.join(versionsDir, versionId + '.json')
+  if (!fs.existsSync(jsonDest)) {
+    if (!manifestUrl) throw new Error('缺少版本元数据地址')
+    await downloadFile(manifestUrl, jsonDest, 3)
+  }
+  return { ok: true, path: jsonDest, versionId }
 })

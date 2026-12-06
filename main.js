@@ -1,6 +1,7 @@
 const { app, BrowserWindow, nativeTheme, ipcMain, dialog, shell } = require('electron')
 const path = require('path')
 const fs = require('fs')
+const { resolveVersionChain, mavenToPath } = require('./lib-launcher')
 
 const configPath = path.join(app.getPath('userData'), 'config.json')
 
@@ -219,6 +220,154 @@ ipcMain.handle('version:meta', (_, { gameDir, versionId }) => {
     return null
   }
 })
+
+// 组装 classpath（游戏目录下的 libraries + 版本 jar）
+ipcMain.handle('launch:classpath', (_, { gameDir, versionId }) => {
+  const base = resolveBase(gameDir)
+  const meta = resolveVersionChain(base, versionId)
+  if (!meta.mainClass) return { ok: false, reason: '未找到主类' }
+
+  const libsDir = path.join(base, 'libraries')
+  const classpath = []
+  const missing = []
+
+  for (const lib of meta.libraries) {
+    const rel = mavenToPath(lib.name)
+    const full = path.join(libsDir, rel)
+    if (fs.existsSync(full)) {
+      classpath.push(full)
+    } else {
+      missing.push(lib.name)
+    }
+  }
+
+  const versionJar = path.join(base, 'versions', versionId, versionId + '.jar')
+  if (fs.existsSync(versionJar)) classpath.push(versionJar)
+
+  return {
+    ok: missing.length === 0,
+    mainClass: meta.mainClass,
+    assets: meta.assets,
+    classpath,
+    missing,
+    libraries: meta.libraries.map(l => l.name),
+    chain: meta.chain
+  }
+})
+
+// 确保目录存在
+function ensureDir(dir) {
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+}
+
+// 下载单个文件（带简单重试）
+async function downloadFile(url, dest, retries = 2) {
+  ensureDir(path.dirname(dest))
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const resp = await fetch(url)
+      if (!resp.ok) throw new Error('HTTP ' + resp.status)
+      const buf = Buffer.from(await resp.arrayBuffer())
+      fs.writeFileSync(dest, buf)
+      return true
+    } catch (e) {
+      if (attempt === retries) throw e
+    }
+  }
+  return false
+}
+
+// 补全缺失的依赖库（按 Maven 仓库默认路径尝试 Mojang 仓库）
+ipcMain.handle('launch:resolveLibraries', async (_, { gameDir, versionId }) => {
+  const base = resolveBase(gameDir)
+  const meta = resolveVersionChain(base, versionId)
+  const libsDir = path.join(base, 'libraries')
+  const missing = []
+
+  for (const lib of meta.libraries) {
+    const rel = mavenToPath(lib.name)
+    const full = path.join(libsDir, rel)
+    if (fs.existsSync(full)) continue
+    const mavenPath = rel.split(path.sep).join('/')
+    const url = 'https://libraries.minecraft.net/' + mavenPath
+    try {
+      await downloadFile(url, full)
+    } catch {
+      missing.push(lib.name)
+    }
+  }
+
+  return { missing, total: meta.libraries.length }
+})
+
+// 游戏子进程引用，便于后续停止
+let gameProcess = null
+
+// 拉起游戏进程（框架：参数已拼装，依赖与资产齐全后可直接运行）
+ipcMain.handle('launch:start', async (_, payload) => {
+  const { gameDir, versionId, username, maxMem, jvmArgs } = payload
+  const base = resolveBase(gameDir)
+
+  const java = await new Promise((resolve) => {
+    const { execFile } = require('child_process')
+    const candidates = [process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java.exe') : null, 'java'].filter(Boolean)
+    ;(async () => {
+      for (const cmd of candidates) {
+        try {
+          await new Promise((res, rej) => execFile(cmd, ['-version'], { windowsHide: true }, (err) => err ? rej(err) : res()))
+          return resolve(cmd)
+        } catch { /* 下一个 */ }
+      }
+      resolve(null)
+    })()
+  })
+
+  if (!java) return { ok: false, reason: '未检测到 Java' }
+
+  const meta = resolveVersionChain(base, versionId)
+  const libsDir = path.join(base, 'libraries')
+  const classpath = []
+  for (const lib of meta.libraries) {
+    const full = path.join(libsDir, mavenToPath(lib.name))
+    if (fs.existsSync(full)) classpath.push(full)
+  }
+  const versionJar = path.join(base, 'versions', versionId, versionId + '.jar')
+  if (fs.existsSync(versionJar)) classpath.push(versionJar)
+
+  const args = [
+    `-Xmx${maxMem}M`,
+    `-Xms${Math.min(maxMem, 1024)}M`,
+    ...(jvmArgs || '').split(/\s+/).filter(Boolean),
+    '-cp', classpath.join(path.delimiter),
+    meta.mainClass,
+    '--username', username,
+    '--gameDir', base,
+    '--version', versionId,
+    '--assetsDir', path.join(base, 'assets'),
+    '--assetIndex', meta.assets || 'legacy'
+  ]
+
+  const { spawn } = require('child_process')
+  gameProcess = spawn(java, args, { cwd: base, windowsHide: true })
+
+  gameProcess.stdout.on('data', (d) => {
+    winSendLog(String(d), 'info')
+  })
+  gameProcess.stderr.on('data', (d) => {
+    winSendLog(String(d), 'warn')
+  })
+  gameProcess.on('close', (code) => {
+    winSendLog(`游戏进程退出，代码 ${code}`, code === 0 ? 'info' : 'error')
+    gameProcess = null
+  })
+
+  return { ok: true, pid: gameProcess.pid, command: java, args }
+})
+
+function winSendLog(text, level) {
+  const win = BrowserWindow.getFocusedWindow()
+  if (win) win.webContents.send('game:log', { text, level })
+}
 
 // Modrinth 模组搜索代理
 ipcMain.handle('modrinth:search', async (_, { query, gameVersion, loader, limit }) => {

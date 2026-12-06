@@ -5,11 +5,11 @@ const state = {
   username: 'Player',
   savedNames: [],
   selectedVersion: null,
-  versions: [
-    { id: '1.21.1-forge', name: '1.21.1', loader: 'Forge', type: 'forge' },
-    { id: '1.20.1-fabric', name: '1.20.1', loader: 'Fabric', type: 'fabric' },
-    { id: '1.19.4-vanilla', name: '1.19.4', loader: '原版', type: 'vanilla' }
-  ],
+  gameDir: '',
+  maxMem: 4096,
+  jvmArgs: '',
+  versions: [],
+  scanning: false,
   logs: []
 }
 
@@ -17,13 +17,32 @@ const mainEl = document.getElementById('mainContent')
 const toolbarEl = document.getElementById('rightToolbar')
 const navBtns = document.querySelectorAll('.nav-btn')
 
+// ===== 初始化 =====
 async function init() {
   const cfg = await window.api.config.get()
   state.theme = cfg.theme || 'system'
   state.username = cfg.username || 'Player'
   state.savedNames = Array.isArray(cfg.savedNames) ? cfg.savedNames : []
+  state.gameDir = cfg.gameDir || ''
+  state.maxMem = cfg.maxMem || 4096
+  state.jvmArgs = cfg.jvmArgs || ''
   applyTheme(state.theme)
   switchPage('game')
+  await scanVersions()
+}
+
+async function scanVersions() {
+  if (state.scanning) return
+  state.scanning = true
+  const res = await window.api.versions.scan(state.gameDir)
+  state.versions = res.versions || []
+  state.scanning = false
+  if (state.page === 'game') renderGamePage()
+  if (state.versions.length === 0) {
+    addLog('未在目录发现游戏版本：' + res.base, 'warn')
+  } else {
+    addLog('已读取 ' + state.versions.length + ' 个本地版本', 'info')
+  }
 }
 
 function applyTheme(mode) {
@@ -35,6 +54,7 @@ async function saveConfig(patch) {
   await window.api.config.save(patch)
 }
 
+// ===== 日志 =====
 function addLog(text, level = 'info') {
   state.logs.push({ text, level, time: new Date().toLocaleTimeString() })
   renderLog()
@@ -55,11 +75,12 @@ function clearLog() {
 }
 
 function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
+  return String(s).replace(/[&<>'"]/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))
 }
 
+// ===== 页面切换 =====
 function switchPage(name) {
   state.page = name
   navBtns.forEach(b => b.classList.toggle('active', b.dataset.page === name))
@@ -79,6 +100,7 @@ function renderPage() {
   renderers[state.page]()
 }
 
+// ----- 1. 启动游戏 -----
 function renderGamePage() {
   const ver = state.versions.find(v => v.id === state.selectedVersion)
   mainEl.innerHTML = `
@@ -86,14 +108,17 @@ function renderGamePage() {
     <div class="row">
       <span class="empty-hint">当前版本：${ver ? ver.name + ' · ' + ver.loader : '未选择'}</span>
       <span class="spacer"></span>
+      <button class="btn" id="refreshBtn">刷新版本</button>
       <button class="btn" id="clearLogBtn">清空日志</button>
       <button class="btn btn-primary" id="startBtn">启动游戏</button>
     </div>
     <div class="log-box" id="logBox"></div>
   `
   toolbarEl.innerHTML = `
-    <div class="section-title">版本列表</div>
-    ${state.versions.map(v => `
+    <div class="section-title">版本列表（${state.versions.length}）</div>
+    ${state.versions.length === 0
+      ? '<div class="empty-hint">暂无版本，请先在设置里选择游戏目录</div>'
+      : state.versions.map(v => `
       <div class="tool-item ${v.id === state.selectedVersion ? 'active' : ''}" data-ver="${v.id}">
         <div class="ver-name">${v.name}</div>
         <div class="ver-tag"><span class="tag">${v.loader}</span></div>
@@ -107,6 +132,7 @@ function renderGamePage() {
       addLog('已选择版本：' + el.querySelector('.ver-name').textContent)
     }
   })
+  document.getElementById('refreshBtn').onclick = () => scanVersions()
   document.getElementById('startBtn').onclick = () => {
     if (!ver) { addLog('请先在右侧选择一个版本', 'warn'); return }
     addLog('正在启动 ' + ver.name + '（' + ver.loader + '）…', 'info')
@@ -116,6 +142,7 @@ function renderGamePage() {
   renderLog()
 }
 
+// ----- 2. 用户 -----
 function renderUserPage() {
   mainEl.innerHTML = `
     <div class="section-title">用户</div>
@@ -152,6 +179,7 @@ function renderUserPage() {
   }
 }
 
+// ----- 3. 关于我们 -----
 function renderAboutPage() {
   mainEl.innerHTML = `
     <div class="section-title">关于我们</div>
@@ -167,6 +195,7 @@ function renderAboutPage() {
   `
 }
 
+// ----- 4. 游戏设置 -----
 function renderSettingsPage() {
   mainEl.innerHTML = `
     <div class="section-title">游戏设置</div>
@@ -176,18 +205,28 @@ function renderSettingsPage() {
       <button class="btn ${state.theme === 'dark' ? 'btn-primary' : ''}" data-theme="dark">深色</button>
       <button class="btn ${state.theme === 'system' ? 'btn-primary' : ''}" data-theme="system">跟随系统</button>
     </div>
+
+    <label class="label">游戏目录（.minecraft）</label>
+    <div class="row">
+      <input class="input" id="gameDir" readonly value="${escapeHtml(state.gameDir)}" placeholder="留空则使用默认 .minecraft 目录">
+      <button class="btn" id="pickDirBtn">浏览…</button>
+    </div>
+
     <label class="label">最大内存 (MB)</label>
-    <input class="input" id="maxMem" type="number" value="4096" style="max-width:200px">
+    <input class="input" id="maxMem" type="number" value="${state.maxMem}" style="max-width:200px">
+
     <label class="label">JVM 参数</label>
-    <input class="input" id="jvmArgs" placeholder="-XX:+UseG1GC">
-    <div style="margin-top:14px">
+    <input class="input" id="jvmArgs" value="${escapeHtml(state.jvmArgs)}" placeholder="-XX:+UseG1GC">
+
+    <div style="margin-top:14px" class="row">
       <button class="btn btn-primary" id="saveSettingsBtn">保存设置</button>
+      <button class="btn" id="clearDirBtn">恢复默认目录</button>
     </div>
   `
   toolbarEl.innerHTML = `
     <div class="section-title">设置项</div>
     <div class="tool-item">主题切换</div>
-    <div class="tool-item">游戏目录选择（待接入）</div>
+    <div class="tool-item">游戏目录选择</div>
     <div class="tool-item">内存设置</div>
     <div class="tool-item">全局 JVM 参数</div>
   `
@@ -198,11 +237,32 @@ function renderSettingsPage() {
       renderSettingsPage()
     }
   })
-  document.getElementById('saveSettingsBtn').onclick = () => {
-    addLog('设置已保存（本地配置）')
+  document.getElementById('pickDirBtn').onclick = async () => {
+    const dir = await window.api.dialog.pickFolder()
+    if (dir) {
+      state.gameDir = dir
+      document.getElementById('gameDir').value = dir
+      addLog('已选择游戏目录：' + dir)
+    }
+  }
+  document.getElementById('clearDirBtn').onclick = () => {
+    state.gameDir = ''
+    renderSettingsPage()
+  }
+  document.getElementById('saveSettingsBtn').onclick = async () => {
+    state.maxMem = Number(document.getElementById('maxMem').value) || 4096
+    state.jvmArgs = document.getElementById('jvmArgs').value.trim()
+    await saveConfig({
+      gameDir: state.gameDir,
+      maxMem: state.maxMem,
+      jvmArgs: state.jvmArgs
+    })
+    addLog('设置已保存，正在重新扫描版本…')
+    await scanVersions()
   }
 }
 
+// ----- 5. 千万别点 -----
 function renderEasterPage() {
   mainEl.innerHTML = `
     <div class="section-title">千万别点</div>
@@ -219,6 +279,7 @@ function renderEasterPage() {
   }
 }
 
+// ----- 6. 模组下载 -----
 function renderModsPage() {
   mainEl.innerHTML = `
     <div class="section-title">模组下载</div>
@@ -244,6 +305,7 @@ function renderModsPage() {
   `
 }
 
+// ----- 7. 交流大厅 -----
 function renderHallPage() {
   mainEl.innerHTML = `
     <div class="section-title">交流大厅</div>
@@ -257,6 +319,7 @@ function renderHallPage() {
   `
 }
 
+// ===== 导航绑定 =====
 navBtns.forEach(btn => {
   btn.onclick = () => switchPage(btn.dataset.page)
 })

@@ -23,5 +23,8 @@ contextBridge.exposeInMainWorld('api', {
   },
   launch: {
     buildArgs: (cfg) => ipcRenderer.invoke('launch:buildArgs', cfg)
+  },
+  modrinth: {
+    search: (payload) => ipcRenderer.invoke('modrinth:search', payload)
   }
 })

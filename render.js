@@ -10,6 +10,8 @@ const state = {
   jvmArgs: '',
   versions: [],
   localMods: [],
+  onlineMods: [],
+  modsFilter: { query: '', gameVersion: '', loader: '' },
   scanning: false,
   logs: []
 }
@@ -298,26 +300,62 @@ function formatSize(bytes) {
   return (bytes / 1024 / 1024).toFixed(2) + ' MB'
 }
 
+function fmtDownloads(n) {
+  if (n >= 10000) return (n / 10000).toFixed(1) + ' 万'
+  return String(n)
+}
+
+async function searchOnlineMods() {
+  const f = state.modsFilter
+  addLog('正在从 Modrinth 搜索模组…')
+  try {
+    const hits = await window.api.modrinth.search(f)
+    state.onlineMods = hits
+    addLog('搜索到 ' + hits.length + ' 个模组', 'info')
+  } catch (e) {
+    addLog('模组搜索失败：' + e.message, 'error')
+    state.onlineMods = []
+  }
+}
+
 function renderModsPage() {
   const mods = state.localMods
+  const online = state.onlineMods
   mainEl.innerHTML = `
     <div class="section-title">模组下载</div>
-    <p class="empty-hint">在线模组列表将在接入 Modrinth 接口后展示。</p>
-    <div class="row" style="margin-top:14px">
-      <input class="input" id="modSearch" placeholder="搜索本地模组…" style="max-width:260px">
-      <select class="input" style="max-width:160px">
-        <option>全部版本</option>
-        <option>1.21.1</option>
-        <option>1.20.1</option>
+    <div class="row" style="margin-top:6px">
+      <input class="input" id="modSearch" placeholder="搜索在线模组…" value="${escapeHtml(state.modsFilter.query)}" style="max-width:260px">
+      <select class="input" id="filterVersion" style="max-width:160px">
+        <option value="">全部版本</option>
+        <option value="1.21.1" ${state.modsFilter.gameVersion === '1.21.1' ? 'selected' : ''}>1.21.1</option>
+        <option value="1.20.1" ${state.modsFilter.gameVersion === '1.20.1' ? 'selected' : ''}>1.20.1</option>
       </select>
-      <select class="input" style="max-width:160px">
-        <option>全部加载器</option>
-        <option>Forge</option>
-        <option>Fabric</option>
+      <select class="input" id="filterLoader" style="max-width:160px">
+        <option value="">全部加载器</option>
+        <option value="forge" ${state.modsFilter.loader === 'forge' ? 'selected' : ''}>Forge</option>
+        <option value="fabric" ${state.modsFilter.loader === 'fabric' ? 'selected' : ''}>Fabric</option>
       </select>
+      <button class="btn btn-primary" id="searchOnlineBtn">在线搜索</button>
       <button class="btn" id="refreshModsBtn">刷新本地模组</button>
     </div>
-    <div id="localModList" style="margin-top:16px">
+
+    <h3 style="margin:18px 0 10px">在线模组</h3>
+    <div id="onlineModList" class="mod-grid">
+      ${online.length === 0
+        ? '<div class="empty-hint">输入关键词后点击「在线搜索」</div>'
+        : online.map(m => `
+          <div class="mod-card">
+            ${m.iconUrl ? `<img class="mod-icon" src="${escapeHtml(m.iconUrl)}" alt="">` : '<div class="mod-icon placeholder"></div>'}
+            <div class="mod-info">
+              <div class="ver-name">${escapeHtml(m.title)}</div>
+              <div class="ver-tag">作者：${escapeHtml(m.author)} · 下载 ${fmtDownloads(m.downloads)}</div>
+              <div class="mod-desc">${escapeHtml(m.description || '')}</div>
+            </div>
+          </div>`).join('')}
+    </div>
+
+    <h3 style="margin:18px 0 10px">本地模组（${mods.length}）</h3>
+    <div id="localModList">
       ${mods.length === 0
         ? '<div class="empty-hint">本地 mods 文件夹暂无模组文件</div>'
         : mods.map(m => `
@@ -341,22 +379,25 @@ function renderModsPage() {
       addLog('已打开文件夹：' + target)
     }
   })
+
+  const searchInput = document.getElementById('modSearch')
+  const versionSel = document.getElementById('filterVersion')
+  const loaderSel = document.getElementById('filterLoader')
+  const syncFilter = () => {
+    state.modsFilter.query = searchInput.value.trim()
+    state.modsFilter.gameVersion = versionSel.value
+    state.modsFilter.loader = loaderSel.value
+  }
+  document.getElementById('searchOnlineBtn').onclick = async () => {
+    syncFilter()
+    await searchOnlineMods()
+    renderModsPage()
+  }
+  searchInput.onkeydown = (e) => { if (e.key === 'Enter') document.getElementById('searchOnlineBtn').click() }
   document.getElementById('refreshModsBtn').onclick = async () => {
     await loadLocalMods()
     renderModsPage()
     addLog('本地模组列表已刷新：' + state.localMods.length + ' 个')
-  }
-  const search = document.getElementById('modSearch')
-  search.oninput = () => {
-    const kw = search.value.trim().toLowerCase()
-    const box = document.getElementById('localModList')
-    box.innerHTML = mods.filter(m => m.name.toLowerCase().includes(kw))
-      .map(m => `
-        <div class="ver-item">
-          <div class="ver-name">${escapeHtml(m.name)}</div>
-          <div class="ver-tag">${formatSize(m.size)}</div>
-        </div>`).join('')
-      || '<div class="empty-hint">没有匹配的模组</div>'
   }
 }
 

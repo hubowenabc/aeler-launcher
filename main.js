@@ -170,3 +170,31 @@ ipcMain.handle('launch:buildArgs', (_, cfg) => {
   if (jvmExtra) jvmArgs.push(...jvmExtra.split(/\s+/).filter(Boolean))
   return { jvmArgs, maxMem }
 })
+
+// Modrinth 模组搜索代理
+ipcMain.handle('modrinth:search', async (_, { query, gameVersion, loader, limit }) => {
+  const params = new URLSearchParams()
+  params.set('query', query || '')
+  params.set('limit', String(limit || 20))
+  params.set('facets', JSON.stringify([
+    [`project_type:mod`],
+    ...(gameVersion ? [[`versions:${gameVersion}`]] : []),
+    ...(loader ? [[`categories:${loader.toLowerCase()}`]] : [])
+  ]))
+  const url = `https://api.modrinth.com/v2/search?${params.toString()}`
+  const resp = await fetch(url, {
+    headers: { 'User-Agent': 'AElerLauncher/1.0 (local launcher)' }
+  })
+  if (!resp.ok) throw new Error('Modrinth 请求失败：' + resp.status)
+  const data = await resp.json()
+  return (data.hits || []).map(h => ({
+    slug: h.slug,
+    title: h.title,
+    author: h.author,
+    description: h.description,
+    downloads: h.downloads,
+    iconUrl: h.icon_url,
+    categories: h.categories,
+    versions: h.versions
+  }))
+})

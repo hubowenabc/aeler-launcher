@@ -179,15 +179,40 @@ ipcMain.handle('shell:openExternal', (_, url) => {
   return shell.openExternal(url)
 })
 
-// 检测本地 Java
-ipcMain.handle('java:detect', async () => {
-  const { execFile } = require('child_process')
-  const candidates = []
-  const envJava = process.env.JAVA_HOME
-  if (envJava) candidates.push(path.join(envJava, 'bin', 'java.exe'))
-  candidates.push('java')
+// 收集候选 Java 路径：JAVA_HOME、PATH、常见安装目录扫描
+function findJavaCandidates() {
+  const list = []
+  const envHome = process.env.JAVA_HOME
+  if (envHome) list.push(path.join(envHome, 'bin', 'java.exe'))
+  list.push('java')
 
-  for (const cmd of candidates) {
+  const roots = [
+    process.env.ProgramFiles,
+    process.env['ProgramFiles(x86)'],
+    process.env.LOCALAPPDATA
+  ].filter(Boolean)
+  const vendors = ['Java', 'Eclipse Adoptium', 'Microsoft', 'Zulu', 'Amazon Corretto', 'BellSoft', 'Gradle']
+
+  for (const root of roots) {
+    for (const vendor of vendors) {
+      const base = path.join(root, vendor)
+      if (!fs.existsSync(base)) continue
+      let entries = []
+      try { entries = fs.readdirSync(base, { withFileTypes: true }) } catch { continue }
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          list.push(path.join(base, entry.name, 'bin', 'java.exe'))
+        }
+      }
+    }
+  }
+  return [...new Set(list)]
+}
+
+// 探测可用 Java（依次试候选路径）
+async function detectJava() {
+  const { execFile } = require('child_process')
+  for (const cmd of findJavaCandidates()) {
     try {
       const version = await new Promise((resolve, reject) => {
         execFile(cmd, ['-version'], { windowsHide: true }, (err, _stdout, stderr) => {
@@ -198,10 +223,15 @@ ipcMain.handle('java:detect', async () => {
       })
       return { found: true, command: cmd, version }
     } catch {
-      // 尝试下一个候选
+      // 试下一个候选
     }
   }
   return { found: false, command: null, version: null }
+}
+
+// 检测本地 Java
+ipcMain.handle('java:detect', async () => {
+  return detectJava()
 })
 
 // 读取选定版本的启动元数据
@@ -310,21 +340,10 @@ ipcMain.handle('launch:start', async (_, payload) => {
   const { gameDir, versionId, username, maxMem, jvmArgs } = payload
   const base = resolveBase(gameDir)
 
-  const java = await new Promise((resolve) => {
-    const { execFile } = require('child_process')
-    const candidates = [process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java.exe') : null, 'java'].filter(Boolean)
-    ;(async () => {
-      for (const cmd of candidates) {
-        try {
-          await new Promise((res, rej) => execFile(cmd, ['-version'], { windowsHide: true }, (err) => err ? rej(err) : res()))
-          return resolve(cmd)
-        } catch { /* 下一个 */ }
-      }
-      resolve(null)
-    })()
-  })
+  const java = await detectJava()
 
-  if (!java) return { ok: false, reason: '未检测到 Java' }
+  if (!java.found) return { ok: false, reason: '未检测到 Java' }
+  const javaCmd = java.command
 
   const meta = resolveVersionChain(base, versionId)
   const libsDir = path.join(base, 'libraries')
@@ -350,7 +369,7 @@ ipcMain.handle('launch:start', async (_, payload) => {
   ]
 
   const { spawn } = require('child_process')
-  gameProcess = spawn(java, args, { cwd: base, windowsHide: true })
+  gameProcess = spawn(javaCmd, args, { cwd: base, windowsHide: true })
 
   gameProcess.stdout.on('data', (d) => {
     winSendLog(String(d), 'info')
@@ -363,7 +382,7 @@ ipcMain.handle('launch:start', async (_, payload) => {
     gameProcess = null
   })
 
-  return { ok: true, pid: gameProcess.pid, command: java, args }
+  return { ok: true, pid: gameProcess.pid, command: javaCmd, args }
 })
 
 function winSendLog(text, level) {

@@ -18,7 +18,8 @@ function resolveVersionChain(base, versionId) {
   const merged = {
     libraries: [],
     arguments: { game: [], jvm: [] },
-    downloads: {}
+    downloads: {},
+    assetIndex: null
   }
   let current = versionId
   let depth = 0
@@ -34,6 +35,7 @@ function resolveVersionChain(base, versionId) {
     if (meta.id) merged.id = meta.id
 
     if (Array.isArray(meta.libraries)) merged.libraries.push(...meta.libraries)
+    if (meta.assetIndex) merged.assetIndex = meta.assetIndex
     if (meta.arguments) {
       if (Array.isArray(meta.arguments.game)) merged.arguments.game.push(...meta.arguments.game)
       if (Array.isArray(meta.arguments.jvm)) merged.arguments.jvm.push(...meta.arguments.jvm)

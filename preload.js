@@ -40,7 +40,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   version: {
     meta: (payload) => ipcRenderer.invoke('version:meta', payload),
-    download: (payload) => ipcRenderer.invoke('version:download', payload)
+    download: (payload) => ipcRenderer.invoke('version:download', payload),
+    complete: (payload) => ipcRenderer.invoke('version:complete', payload),
+    onCompleteLog: (cb) => ipcRenderer.on('complete:log', (_, data) => cb(data))
   },
   manifest: {
     list: () => ipcRenderer.invoke('manifest:list')
